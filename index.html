@@ -31,9 +31,25 @@ const repo = REPO || (() => { const o = location.hostname.split(".")[0], p = loc
 let cur = "";
 const show = (t, d, spin, retry) => { $("#msg").hidden = false; $("#app").hidden = true; $("#t").textContent = t; $("#d").textContent = d || ""; $("#sp").hidden = !spin; $("#retry").hidden = !retry; };
 async function fetchUrl() {
-  const r = await fetch("https://api.github.com/repos/" + repo + "/contents/url.json?t=" + Date.now(), { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
-  if (!r.ok) throw new Error("GitHub answered " + r.status);
-  const u = (await r.json()).url;
+  const bust = "?t=" + Date.now();
+  const sources = [
+    "https://raw.githubusercontent.com/" + repo + "/HEAD/url.json" + bust,
+    location.origin + location.pathname.replace(/[^/]*$/, "") + "url.json" + bust
+  ];
+  let u = "", lastErr = "";
+  for (const s of sources) {
+    try {
+      const r = await fetch(s, { cache: "no-store" });
+      if (!r.ok) { lastErr = "GitHub answered " + r.status; continue; }
+      u = (await r.json()).url;
+      if (u) break;
+    } catch (e) { lastErr = e.message; }
+  }
+  if (!u) {   // last resort: the API (rate-limited for anonymous visitors)
+    const r = await fetch("https://api.github.com/repos/" + repo + "/contents/url.json" + bust, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
+    if (!r.ok) throw new Error(lastErr || ("GitHub answered " + r.status));
+    u = (await r.json()).url;
+  }
   if (!/^https:\/\/[a-z0-9.-]+\.trycloudflare\.com\/?$/i.test(u || "")) throw new Error("url.json has no valid address");
   return u.replace(/\/$/, "");
 }
